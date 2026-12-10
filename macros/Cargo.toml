@@ -18,6 +18,9 @@ proc-macro = true
 proc-macro2 = "1"
 quote = "1"
 
+[dev-dependencies]
+tempfile = "3"
+
 [features]
 nightly = []
 metadata = []
