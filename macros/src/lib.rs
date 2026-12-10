@@ -78,8 +78,12 @@ fn expand_dir(root: &Path, path: &Path) -> proc_macro2::TokenStream {
 }
 
 fn expand_file(root: &Path, path: &Path) -> proc_macro2::TokenStream {
-    let abs = path
-        .canonicalize()
+    // Make the path absolute without resolving symlinks. Build systems such as Bazel
+    // give inputs as symlinks into a cache, so a canonical path can land outside the
+    // directory that `--remap-path-prefix` rewrites, and rustc hashes it into the
+    // crate's metadata.
+    let abs = std::env::current_dir()
+        .map(|cwd| cwd.join(path))
         .unwrap_or_else(|e| panic!("failed to resolve \"{}\": {}", path.display(), e));
     let literal = match abs.to_str() {
         Some(abs) => quote!(include_bytes!(#abs)),
@@ -268,6 +272,25 @@ fn track_path(_path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn expand_file_keeps_symlinked_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.txt");
+        std::fs::write(&target, "contents").unwrap();
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let tokens = expand_file(dir.path(), &link).to_string();
+
+        assert!(
+            tokens.contains(&format!("{:?}", link.to_str().unwrap())),
+            "{}",
+            tokens
+        );
+        assert!(!tokens.contains("target.txt"), "{}", tokens);
+    }
 
     #[test]
     fn resolve_path_with_no_environment_variables() {
